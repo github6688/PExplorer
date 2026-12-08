@@ -1,0 +1,32 @@
+name: Build WinXShell (x64)
+
+on:
+  workflow_dispatch: # 支持手动点击按钮触发编译
+  push:
+    branches: [ WinXShell_shellpart ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: WinXShell_shellpart
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build WinXShell x64 Release
+        run: |
+          msbuild WinXShell_VS2015.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0 /m
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinXShell-x64-26100
+          path: |
+            **/Release/*.exe
+            **/Release/*.dll
+            WinXShell.jcfg

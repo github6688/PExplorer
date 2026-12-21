@@ -1,4 +1,4 @@
-name: Build WinXShell x64
+name: Build WinXShell x64 (Lua 5.4)
 
 on:
   workflow_dispatch:
@@ -16,50 +16,115 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: WinXShell
           submodules: recursive
-
-      - name: Install LuaJIT (Lua 5.1 ABI) via vcpkg
-        shell: powershell
-        run: |
-          vcpkg install luajit:x64-windows-static
-          vcpkg integrate install
-          # 自动定位 vcpkg 里的 luajit 头文件目录（兼容不同子目录结构）
-          $incDir = (Get-ChildItem -Path "C:\vcpkg\installed\x64-windows-static\include" -Filter "lua.h" -Recurse | Select-Object -First 1).DirectoryName
-          Copy-Item "$incDir\*.h*" -Destination "." -Force
-          Copy-Item "$incDir\*.h*" -Destination "luaengine\" -Force
-          # 复制静态库到根目录并适配常见库文件名
-          $libFile = (Get-ChildItem -Path "C:\vcpkg\installed\x64-windows-static\lib" -Filter "lua*.lib" -Recurse | Select-Object -First 1).FullName
-          Copy-Item $libFile -Destination ".\lua51.lib" -Force
-          Copy-Item $libFile -Destination ".\lua5.1.lib" -Force
-          Copy-Item $libFile -Destination ".\luajit.lib" -Force
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
+      - name: Install Lua 5.4 via vcpkg
+        shell: powershell
+        run: |
+          # 安装 Lua 5.4 静态库
+          vcpkg install lua:x64-windows-static
+          
+          # 定义路径
+          $vcpkgRoot = "C:\vcpkg"
+          $installedDir = "$vcpkgRoot\installed\x64-windows-static"
+          $incDir = Join-Path $installedDir "include"
+          $libDir = Join-Path $installedDir "lib"
+          
+          # 验证路径
+          if (-not (Test-Path $incDir) -or -not (Test-Path $libDir)) {
+            Write-Error "vcpkg installation directories not found."
+            exit 1
+          }
+
+          # 1. 复制头文件到项目根目录和 luaengine 目录
+          # Lua 5.4 包在 include/ 根目录提供 lua.h, lua.hpp, lauxlib.h, lualib.h
+          $headers = @("lua.h", "lua.hpp", "lauxlib.h", "lualib.h", "luaconf.h")
+          
+          foreach ($h in $headers) {
+            $src = Join-Path $incDir $h
+            if (Test-Path $src) {
+              Copy-Item $src -Destination ".\$h" -Force
+              if (Test-Path ".\luaengine\") {
+                Copy-Item $src -Destination ".\luaengine\$h" -Force
+              }
+            } else {
+              Write-Warning "Header file $h not found in $incDir"
+            }
+          }
+
+          # 2. 复制静态库并重命名以适配项目链接器设置
+          # vcpkg lua 端口通常生成 lua.lib
+          $libFile = Get-ChildItem -Path $libDir -Filter "lua.lib" | Select-Object -First 1
+          
+          if ($libFile) {
+            # 复制为项目可能期望的名称
+            Copy-Item $libFile.FullName -Destination ".\lua51.lib" -Force
+            Copy-Item $libFile.FullName -Destination ".\lua5.1.lib" -Force
+            Copy-Item $libFile.FullName -Destination ".\lua.lib" -Force
+            Write-Host "Copied $($libFile.Name) to lua51.lib, lua5.1.lib, and lua.lib"
+          } else {
+            # 尝试查找其他可能的名称，如 lua54.lib
+            $libFile = Get-ChildItem -Path $libDir -Filter "lua*.lib" | Select-Object -First 1
+            if ($libFile) {
+              Copy-Item $libFile.FullName -Destination ".\lua51.lib" -Force
+              Copy-Item $libFile.FullName -Destination ".\lua5.1.lib" -Force
+              Write-Warning "Found $($libFile.Name), copied as lua51.lib. Ensure linker settings match."
+            } else {
+              Write-Error "No lua library found in $libDir"
+              exit 1
+            }
+          }
+
       - name: Build WinXShell Release x64
         shell: cmd
         run: |
-          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /m
+          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /m /restore
 
       - name: Package Artifacts
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
-          $exe = Get-ChildItem -Path . -Filter "WinXShell.exe" -Recurse | Where-Object { $_.FullName -match "Release" } | Select-Object -First 1
+          
+          # 查找生成的 exe
+          $exe = Get-ChildItem -Path . -Filter "WinXShell.exe" -Recurse | Where-Object { $_.DirectoryName -match "Release" } | Select-Object -First 1
+          
           if ($exe) {
             Copy-Item $exe.FullName -Destination "dist\WinXShell.exe"
+            Write-Host "Found WinXShell.exe at: $($exe.FullName)"
           } else {
-            Write-Error "WinXShell.exe not found!"
+            Write-Error "WinXShell.exe not found in Release directory!"
+            Get-ChildItem -Path . -Filter "WinXShell.exe" -Recurse | ForEach-Object { Write-Host $_.FullName }
             exit 1
           }
-          foreach ($item in @("WinXShell.jcfg", "WinXShell.lua", "StartMenuUI", "customization", "resources", "Resources")) {
-            if (Test-Path $item) { Copy-Item $item -Destination "dist\" -Recurse -Force }
+
+          # 复制必要的资源和配置文件
+          $itemsToCopy = @(
+            "WinXShell.jcfg",
+            "WinXShell.lua",
+            "StartMenuUI",
+            "customization",
+            "resources",
+            "Resources"
+          )
+
+          foreach ($item in $itemsToCopy) {
+            if (Test-Path $item) {
+              Copy-Item $item -Destination "dist\" -Recurse -Force
+              Write-Host "Copied $item to dist/"
+            } else {
+              Write-Warning "$item not found, skipping."
+            }
           }
+          
+          # 列出 dist 内容以便调试
+          Get-ChildItem -Path "dist" -Recurse | ForEach-Object { Write-Host $_.FullName }
 
       - name: Upload WinXShell x64
         uses: actions/upload-artifact@v4
         with:
-          name: WinXShell-x64-Release
+          name: WinXShell-x64-Lua54-Release
           path: dist/
-
+          retention-days: 5

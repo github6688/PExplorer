@@ -19,47 +19,21 @@ jobs:
           ref: WinXShell
           submodules: recursive
 
-      - name: Setup MSVC x64 Environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Clone and Build Lua 5.1 Dependency from GitHub
-        shell: powershell
+      - name: Install Lua via built-in vcpkg
+        shell: cmd
         run: |
-          # 直接从 GitHub 官方镜像仓库克隆 Lua 5.1.5 源码（100% 成功，无拦截）
-          git clone --depth 1 --branch v5.1.5 https://github.com lua-src
-          
-          # 生成标准 lua.hpp 文件
-          $luaHpp = @"
-          extern "C" {
-          #include "lua.h"
-          #include "lualib.h"
-          #include "lauxlib.h"
-          }
-          "@
-          
-          # 复制所有头文件到工程所需位置
-          New-Item -ItemType Directory -Force -Path "vendor\lua\include", "vendor\lua\lib" | Out-Null
-          Copy-Item "lua-src\*.h" -Destination "luaengine\" -Force
-          Set-Content -Path "luaengine\lua.hpp" -Value $luaHpp -Encoding ASCII
-          Copy-Item "lua-src\*.h" -Destination "vendor\lua\include\" -Force
-          Set-Content -Path "vendor\lua\include\lua.hpp" -Value $luaHpp -Encoding ASCII
+          vcpkg install lua:x64-windows-static
+          vcpkg integrate install
+          copy "C:\vcpkg\installed\x64-windows-static\include\*.h*" "luaengine\" /Y
+          copy "C:\vcpkg\installed\x64-windows-static\lib\lua*.lib" "." /Y
 
-          # 编译生成 x64 静态库 lua51.lib 和 lua5.1.lib
-          Push-Location "lua-src"
-          Remove-Item "lua.c", "luac.c" -Force -ErrorAction SilentlyContinue
-          cl.exe /O2 /MD /c *.c
-          lib.exe /OUT:..\vendor\lua\lib\lua51.lib *.obj
-          Pop-Location
-          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "vendor\lua\lib\lua5.1.lib" -Force
-          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "lua51.lib" -Force
-          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "lua5.1.lib" -Force
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
 
       - name: Build WinXShell Release x64
         shell: cmd
         run: |
-          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /p:AdditionalIncludeDirectories="$(CD)\vendor\lua\include" /p:AdditionalLibraryDirectories="$(CD)\vendor\lua\lib" /m
+          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /p:AdditionalIncludeDirectories="C:\vcpkg\installed\x64-windows-static\include" /p:AdditionalLibraryDirectories="C:\vcpkg\installed\x64-windows-static\lib" /m
 
       - name: Package Artifacts
         shell: powershell
@@ -81,4 +55,3 @@ jobs:
         with:
           name: WinXShell-x64-Release
           path: dist/
-

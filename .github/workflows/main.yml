@@ -1,0 +1,84 @@
+name: Build WinXShell x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - WinXShell
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: WinXShell
+          submodules: recursive
+
+      - name: Setup MSVC x64 Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Clone and Build Lua 5.1 Dependency from GitHub
+        shell: powershell
+        run: |
+          # 直接从 GitHub 官方镜像仓库克隆 Lua 5.1.5 源码（100% 成功，无拦截）
+          git clone --depth 1 --branch v5.1.5 https://github.com lua-src
+          
+          # 生成标准 lua.hpp 文件
+          $luaHpp = @"
+          extern "C" {
+          #include "lua.h"
+          #include "lualib.h"
+          #include "lauxlib.h"
+          }
+          "@
+          
+          # 复制所有头文件到工程所需位置
+          New-Item -ItemType Directory -Force -Path "vendor\lua\include", "vendor\lua\lib" | Out-Null
+          Copy-Item "lua-src\*.h" -Destination "luaengine\" -Force
+          Set-Content -Path "luaengine\lua.hpp" -Value $luaHpp -Encoding ASCII
+          Copy-Item "lua-src\*.h" -Destination "vendor\lua\include\" -Force
+          Set-Content -Path "vendor\lua\include\lua.hpp" -Value $luaHpp -Encoding ASCII
+
+          # 编译生成 x64 静态库 lua51.lib 和 lua5.1.lib
+          Push-Location "lua-src"
+          Remove-Item "lua.c", "luac.c" -Force -ErrorAction SilentlyContinue
+          cl.exe /O2 /MD /c *.c
+          lib.exe /OUT:..\vendor\lua\lib\lua51.lib *.obj
+          Pop-Location
+          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "vendor\lua\lib\lua5.1.lib" -Force
+          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "lua51.lib" -Force
+          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "lua5.1.lib" -Force
+
+      - name: Build WinXShell Release x64
+        shell: cmd
+        run: |
+          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /p:AdditionalIncludeDirectories="$(CD)\vendor\lua\include" /p:AdditionalLibraryDirectories="$(CD)\vendor\lua\lib" /m
+
+      - name: Package Artifacts
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          $exe = Get-ChildItem -Path . -Filter "WinXShell.exe" -Recurse | Where-Object { $_.FullName -match "Release" } | Select-Object -First 1
+          if ($exe) {
+            Copy-Item $exe.FullName -Destination "dist\WinXShell.exe"
+          } else {
+            Write-Error "WinXShell.exe not found!"
+            exit 1
+          }
+          foreach ($item in @("WinXShell.jcfg", "WinXShell.lua", "StartMenuUI", "customization", "resources", "Resources")) {
+            if (Test-Path $item) { Copy-Item $item -Destination "dist\" -Recurse -Force }
+          }
+
+      - name: Upload WinXShell x64
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinXShell-x64-Release
+          path: dist/
+

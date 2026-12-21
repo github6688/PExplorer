@@ -82,12 +82,11 @@ jobs:
           Test-Path ".\lua51.lib"
           Get-ChildItem ".\*.lib" | Select-Object Name, Length
 
-      - name: Build WinXShell Release x64 (Verbose)
+      - name: Build WinXShell Release x64
         shell: cmd
         run: |
-          # 使用 /v:detailed 或 /fl 生成详细日志，以便看到具体的 1 个错误是什么
-          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /m /v:detailed /fl /flp:logfile=build.log;verbosity=detailed
-          
+          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /p:AdditionalIncludeDirectories="C:\vcpkg\installed\x64-windows-static\include" /p:AdditionalLibraryDirectories="C:\vcpkg\installed\x64-windows-static\lib" /m /restore
+      
       - name: Upload Build Log on Failure
         if: failure()
         uses: actions/upload-artifact@v4

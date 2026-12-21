@@ -19,13 +19,38 @@ jobs:
           ref: WinXShell
           submodules: recursive
 
-      - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@v2
+      - name: Setup MSVC x64 Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Download and Build Lua 5.1 Dependency
+        shell: powershell
+        run: |
+          # 下载官方 Lua 5.1.5 源码并解压
+          Invoke-WebRequest -Uri "https://lua.org" -OutFile "lua.tar.gz"
+          tar -xzf lua.tar.gz
+          
+          # 将所有 Lua 头文件（含 lua.hpp）复制到工程的 luaengine 目录及 vendor 目录
+          New-Item -ItemType Directory -Force -Path "vendor\lua\include", "vendor\lua\lib" | Out-Null
+          Copy-Item "lua-5.1.5\src\*.h" -Destination "luaengine\" -Force
+          Copy-Item "lua-5.1.5\etc\lua.hpp" -Destination "luaengine\" -Force
+          Copy-Item "lua-5.1.5\src\*.h" -Destination "vendor\lua\include\" -Force
+          Copy-Item "lua-5.1.5\etc\lua.hpp" -Destination "vendor\lua\include\" -Force
+
+          # 编译生成 x64 静态库 lua51.lib 和 lua5.1.lib
+          Set-Location "lua-5.1.5\src"
+          Remove-Item "lua.c", "luac.c" -Force
+          cl /O2 /MD /c *.c
+          lib /OUT:..\..\vendor\lua\lib\lua51.lib *.obj
+          Copy-Item "..\..\vendor\lua\lib\lua51.lib" -Destination "..\..\vendor\lua\lib\lua5.1.lib" -Force
+          Copy-Item "..\..\vendor\lua\lib\lua51.lib" -Destination "..\..\lua51.lib" -Force
+          Copy-Item "..\..\vendor\lua\lib\lua51.lib" -Destination "..\..\lua5.1.lib" -Force
 
       - name: Build WinXShell Release x64
         shell: cmd
         run: |
-          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /m
+          msbuild WinXShell_VS2022.sln /t:WinXShell /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /p:AdditionalIncludeDirectories="$(CD)\vendor\lua\include" /p:AdditionalLibraryDirectories="$(CD)\vendor\lua\lib" /m
 
       - name: Package Artifacts
         shell: powershell
@@ -47,4 +72,3 @@ jobs:
         with:
           name: WinXShell-x64-Release
           path: dist/
-

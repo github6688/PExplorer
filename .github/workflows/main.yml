@@ -24,12 +24,12 @@ jobs:
         with:
           arch: x64
 
-      - name: Download and Build Lua 5.1 Dependency
+      - name: Download and Build Lua 5.1.5 Dependency
         shell: powershell
         run: |
-          # 下载官方 Lua 5.1.5 源码并解压
-          Invoke-WebRequest -Uri "https://lua.org" -OutFile "lua.tar.gz"
-          tar -xzf lua.tar.gz
+          # 使用 curl 精确下载官方 Lua 5.1.5 源码包并解压
+          curl.exe -sSL "https://lua.org" -o "lua-5.1.5.tar.gz"
+          tar.exe -xzf "lua-5.1.5.tar.gz"
           
           # 将所有 Lua 头文件（含 lua.hpp）复制到工程的 luaengine 目录及 vendor 目录
           New-Item -ItemType Directory -Force -Path "vendor\lua\include", "vendor\lua\lib" | Out-Null
@@ -39,13 +39,14 @@ jobs:
           Copy-Item "lua-5.1.5\etc\lua.hpp" -Destination "vendor\lua\include\" -Force
 
           # 编译生成 x64 静态库 lua51.lib 和 lua5.1.lib
-          Set-Location "lua-5.1.5\src"
+          Push-Location "lua-5.1.5\src"
           Remove-Item "lua.c", "luac.c" -Force
-          cl /O2 /MD /c *.c
-          lib /OUT:..\..\vendor\lua\lib\lua51.lib *.obj
-          Copy-Item "..\..\vendor\lua\lib\lua51.lib" -Destination "..\..\vendor\lua\lib\lua5.1.lib" -Force
-          Copy-Item "..\..\vendor\lua\lib\lua51.lib" -Destination "..\..\lua51.lib" -Force
-          Copy-Item "..\..\vendor\lua\lib\lua51.lib" -Destination "..\..\lua5.1.lib" -Force
+          cl.exe /O2 /MD /c *.c
+          lib.exe /OUT:..\..\vendor\lua\lib\lua51.lib *.obj
+          Pop-Location
+          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "vendor\lua\lib\lua5.1.lib" -Force
+          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "lua51.lib" -Force
+          Copy-Item "vendor\lua\lib\lua51.lib" -Destination "lua5.1.lib" -Force
 
       - name: Build WinXShell Release x64
         shell: cmd
@@ -72,3 +73,5 @@ jobs:
         with:
           name: WinXShell-x64-Release
           path: dist/
+
+
